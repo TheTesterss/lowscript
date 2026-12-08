@@ -6,3 +6,11 @@ Added lexer.go
 Removed unclosed comment token
 Added comment token
 Added lookupIdentifier inside token.go
+V0.2.0
+Added ast/ with all the structures that go with
+Documented token.go
+Documented lexer.go
+Added TOKEN_NEWLINE
+Added TOKEN_ENUM
+Updated how typo is write; no more ":" to add typo.
+Added and, or, is, is not and not to token.go to represent &&, ||, ==, != and !. is does not compare memory adresses
