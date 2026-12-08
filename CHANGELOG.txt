@@ -1,0 +1,8 @@
+V0.0.0
+Added token.go
+Created language tokens
+V0.1.0
+Added lexer.go
+Removed unclosed comment token
+Added comment token
+Added lookupIdentifier inside token.go

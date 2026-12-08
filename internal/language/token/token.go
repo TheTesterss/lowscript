@@ -14,13 +14,14 @@ func (t Token) String() string {
 	return fmt.Sprintf("Token(%s, %q, L%d:C%d)", t.Type, t.Literal, t.Line, t.Column)
 }
 
-const /* TokenTypes */ (
+/* TokenTypes */
+const (
 	// BASES
 	TOKEN_IDENT            TokenType = "IDENT"
 	TOKEN_IDENT_DOLLAR     TokenType = "$IDENT"
 	TOKEN_EOF              TokenType = "EOF"
 	TOKEN_ILLEGAL          TokenType = "ILLEGAL"
-	TOKEN_UNCLOSED_COMMENT TokenType = "UNCLOSED_COMMENT"
+	TOKEN_COMMENT          TokenType = "COMMENT"
 	/*
 		$c[ [] is not valid, when first bracket is detected a depth counter is set to 0. First left bracket coming is
 		increasing the count to 1 then the closing bracket sets it to 0 and the rest of the file (before another closing
@@ -45,9 +46,9 @@ const /* TokenTypes */ (
 	TOKEN_FALSE      TokenType = "FALSE"
 	TOKEN_NULL       TokenType = "NULL"
 
-	// CHARACTERS
+	// CHARS
 	TOKEN_LBRACKET    TokenType = "["
-	TOKEN_RBRACKER    TokenType = "]"
+	TOKEN_RBRACKET    TokenType = "]"
 	TOKEN_LPARENTHESE TokenType = "("
 	TOKEN_RPARENTHESE TokenType = ")"
 	TOKEN_LBRACE      TokenType = "{"
@@ -126,6 +127,7 @@ const /* TokenTypes */ (
 )
 
 var Keywords = map[string]TokenType{
+	"c": TOKEN_COMMENT,
 	"int": TOKEN_INT,
 	"string": TOKEN_STRING,
 	"bool": TOKEN_BOOL,
@@ -162,4 +164,12 @@ var Keywords = map[string]TokenType{
 	"throw": TOKEN_THROW,
 	"async": TOKEN_ASYNC,
 	"await": TOKEN_AWAIT,
+}
+
+// Checks if ident is in keywords, if not returns IDENT_DOLLAR token
+func LookupIdent(ident string) TokenType {
+	if tok, ok := Keywords[ident]; ok {
+		return tok
+	}
+	return TOKEN_IDENT_DOLLAR
 }
