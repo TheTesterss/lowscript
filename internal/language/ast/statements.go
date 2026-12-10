@@ -14,44 +14,45 @@ type BlockStatement struct {                  // Children of any block opener (i
 	Statements []Statement
 }
 
-// $var[...] and its typed shortcuts $int[...], $float[...], $string[...], $bool[...], $any[...].
-// Declarations are separated by ";": $var[a = 0;b = 1]. The form $var[a;1] does not exist.
-//
-//	$var[a int = 0] => Type "",    Declarations [a int = 0]
-//	$int[a = 0]     => Type "int", Declarations [a = 0] (every name declared here is an int)
-type VarStatement struct {
-	Token        token.Token // $var, $int, $float, $string, $bool or $any
-	Type         string      // "" for $var, otherwise the type given by the keyword
-	Declarations []*Declaration
-}
-
-type ConstStatement struct { // Constant declaration
-	Token        token.Token
-	Declarations []*Declaration
-}
-
-// Declaration of one or several names inside $var / $const.
-//
-//	$var[x = 1]            => Targets [x],     Value 1
-//	$var[s int = 0]        => Targets [s int], Value 0
-//	$var[a, b = $get[a;b]] => Targets [a, b],  Value $get[a;b] (unpacking of a multiple $return)
-//
-// Several targets are only allowed when Value is a call (checker rule): $var[a, b = 1] is an error.
-type Declaration struct {
-	Token   token.Token // first name
+// a = 1 / a int = 1 / a, b = 1, 2 / a, b = f() / x int (no value).
+// Declares OR reassigns: the resolver decides (a typed target always declares).
+// Several values must match the targets count, or be a single call (checker rule).
+type AssignStatement struct {
+	Token   token.Token // first target
 	Targets []*DeclTarget
-	Value   Expression // nil when declared without value
+	Values  []Expression // empty when declared without value
+}
+
+type ConstStatement struct { // const x = 1 / const x, y int = 1, 2
+	Token   token.Token
+	Targets []*DeclTarget
+	Values  []Expression
 }
 
 type DeclTarget struct { // one declared name and its optional type
 	Name *Identifier
-	Type string // "" = inferred; as written: "int", "int[]" (list), "map[string]int" (map, Go syntax)
+	Type string // "" = inferred; as written: "int", "list(int)", "map(string; int)", "UserID"
 }
 
-type EnumStatement struct { // Enumeration declaration
+type TypeStatement struct { // type(Name; Definition)
+	Token      token.Token // type
+	Name       *Identifier
+	Definition TypeDefinition
+}
+
+type TypeAlias struct { // int in type(UserID; int)
+	Token token.Token
+	Type  string // as written: "int", "list(int)"...
+}
+
+type EnumType struct { // enum(ADMIN; MODO) in type(UserRoles; enum(ADMIN; MODO))
 	Token   token.Token
-	Name    *Identifier
 	Members []*EnumMember
+}
+
+type StructType struct { // struct(x int; y int = 0) in type(Point; struct(...))
+	Token  token.Token
+	Fields []*StructField
 }
 
 type EnumMember struct { // An item of EnumStatement
@@ -60,19 +61,19 @@ type EnumMember struct { // An item of EnumStatement
 	Value Expression // nil = automatic value
 }
 
-type FuncStatement struct { // All $func
+type FuncStatement struct { // func(name; params) returnTypes ... end
 	Token       token.Token
 	Name        *Identifier
 	Parameters  []*FuncParameter
-	ReturnTypes []string // several values can be returned: $return[a;b]
+	ReturnTypes []string // several values can be returned: return(a; b)
 	Body        *BlockStatement
 }
 
-type FuncParameter struct { // Parameter for $func
+type FuncParameter struct { // Parameter for func
 	Name     *Identifier
-	Type     string // for a variadic parameter, the type of the whole list: ...args int[] => "int[]"
+	Type     string // for a variadic parameter, the type of the whole list: ...args list(int) => "list(int)"
 	Default  Expression
-	Variadic bool // ...args int[] : receives every remaining argument as one list
+	Variadic bool // ...args list(int) : receives every remaining argument as one list
 }
 
 type ReturnStatement struct { // Return declaration
@@ -88,7 +89,7 @@ type IfStatement struct { // If declaration
 	ElseBlock    *BlockStatement
 }
 
-type ElseifBlock struct { // $elseif part of an IfStatement
+type ElseifBlock struct { // elseif part of an IfStatement
 	Token     token.Token
 	Condition Expression
 	Block     *BlockStatement
@@ -120,7 +121,7 @@ type CaseBlock struct { // Case declaration
 	Body   *BlockStatement
 }
 
-type ForStatement struct { // For declaration: $for[i, v in $list]
+type ForStatement struct { // For declaration: for(i, v in list)
 	Token     token.Token
 	Iterators []*Identifier
 	Iterable  Expression
@@ -146,12 +147,6 @@ type StopStatement struct { // Stop declaration
 	Token token.Token
 }
 
-type StructStatement struct { // Struct declaration
-	Token  token.Token
-	Name   *Identifier
-	Fields []*StructField
-}
-
 type StructField struct { // Struct field declaration
 	Name    *Identifier
 	Type    string
@@ -169,15 +164,15 @@ type ExportStatement struct { // Export declaration
 	Statement Statement // Export the whole function, variable or structure exported
 }
 
-// $async[name] ... $end : block executed asynchronously.
-// $await[name] (AwaitExpression) suspends the current block until the named block is finished.
+// async(name) ... end : block executed asynchronously.
+// await(name) (AwaitExpression) suspends the current block until the named block is finished.
 type AsyncStatement struct {
 	Token token.Token
 	Name  *Identifier
 	Body  *BlockStatement
 }
 
-type ExpressionStatement struct { // Any function execution ($print for example)
+type ExpressionStatement struct { // Any expression used alone (print(x) for example)
 	Token      token.Token
 	Expression Expression
 }
@@ -205,44 +200,23 @@ func (s *BlockStatement) String() string       { return joinNodes(s.Statements, 
 
 // Declarations
 
-func declarations(keyword string, decls []*Declaration) string {
-	var b strings.Builder
-	b.WriteString(keyword)
-	b.WriteByte('[')
-	for i, d := range decls {
-		if i > 0 {
-			b.WriteByte(';')
-		}
-		b.WriteString(str(d))
+func assignment(targets []*DeclTarget, values []Expression) string {
+	out := joinNodes(targets, ", ")
+	if len(values) > 0 {
+		out += " = " + joinNodes(values, ", ")
 	}
-	b.WriteByte(']')
-	return b.String()
+	return out
 }
 
-func (s *VarStatement) statementNode()       {}
-func (s *VarStatement) TokenLiteral() string { return s.Token.Literal }
-func (s *VarStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *VarStatement) String() string {
-	if s.Type != "" {
-		return declarations("$"+s.Type, s.Declarations)
-	}
-	return declarations("$var", s.Declarations)
-}
+func (s *AssignStatement) statementNode()       {}
+func (s *AssignStatement) TokenLiteral() string { return s.Token.Literal }
+func (s *AssignStatement) Pos() (int, int)      { return tokenPos(s.Token) }
+func (s *AssignStatement) String() string       { return assignment(s.Targets, s.Values) }
 
 func (s *ConstStatement) statementNode()       {}
 func (s *ConstStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *ConstStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *ConstStatement) String() string       { return declarations("$const", s.Declarations) }
-
-func (d *Declaration) TokenLiteral() string { return d.Token.Literal }
-func (d *Declaration) Pos() (int, int)      { return tokenPos(d.Token) }
-func (d *Declaration) String() string {
-	out := joinNodes(d.Targets, ", ")
-	if !isNil(d.Value) {
-		out += " = " + str(d.Value)
-	}
-	return out
-}
+func (s *ConstStatement) String() string       { return "const " + assignment(s.Targets, s.Values) }
 
 func (t *DeclTarget) TokenLiteral() string { return t.Name.TokenLiteral() }
 func (t *DeclTarget) Pos() (int, int)      { return t.Name.Pos() }
@@ -256,15 +230,27 @@ func typed(name, typ string) string {
 	return name + " " + typ
 }
 
-func (s *EnumStatement) statementNode()       {}
-func (s *EnumStatement) TokenLiteral() string { return s.Token.Literal }
-func (s *EnumStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *EnumStatement) String() string {
-	if len(s.Members) == 0 {
-		return "$enum[" + str(s.Name) + "]"
-	}
-	return "$enum[" + str(s.Name) + ";" + joinNodes(s.Members, ";") + "]"
+func (s *TypeStatement) statementNode()       {}
+func (s *TypeStatement) TokenLiteral() string { return s.Token.Literal }
+func (s *TypeStatement) Pos() (int, int)      { return tokenPos(s.Token) }
+func (s *TypeStatement) String() string {
+	return "type(" + str(s.Name) + "; " + str(s.Definition) + ")"
 }
+
+func (t *TypeAlias) typeDefinitionNode()  {}
+func (t *TypeAlias) TokenLiteral() string { return t.Token.Literal }
+func (t *TypeAlias) Pos() (int, int)      { return tokenPos(t.Token) }
+func (t *TypeAlias) String() string       { return t.Type }
+
+func (t *EnumType) typeDefinitionNode()  {}
+func (t *EnumType) TokenLiteral() string { return t.Token.Literal }
+func (t *EnumType) Pos() (int, int)      { return tokenPos(t.Token) }
+func (t *EnumType) String() string       { return "enum(" + joinNodes(t.Members, "; ") + ")" }
+
+func (t *StructType) typeDefinitionNode()  {}
+func (t *StructType) TokenLiteral() string { return t.Token.Literal }
+func (t *StructType) Pos() (int, int)      { return tokenPos(t.Token) }
+func (t *StructType) String() string       { return "struct(" + joinNodes(t.Fields, "; ") + ")" }
 
 func (m *EnumMember) TokenLiteral() string { return m.Token.Literal }
 func (m *EnumMember) Pos() (int, int)      { return tokenPos(m.Token) }
@@ -281,15 +267,15 @@ func (s *FuncStatement) statementNode()       {}
 func (s *FuncStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *FuncStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *FuncStatement) String() string {
-	head := "$func[" + str(s.Name)
+	head := "func(" + str(s.Name)
 	if len(s.Parameters) > 0 {
-		head += ";" + joinNodes(s.Parameters, ";")
+		head += "; " + joinNodes(s.Parameters, "; ")
 	}
-	head += "]"
+	head += ")"
 	if len(s.ReturnTypes) > 0 {
 		head += " " + strings.Join(s.ReturnTypes, ", ")
 	}
-	return head + "\n" + indentBlock(s.Body) + "$end"
+	return head + "\n" + indentBlock(s.Body) + "end"
 }
 
 func (p *FuncParameter) TokenLiteral() string { return p.Name.TokenLiteral() }
@@ -310,9 +296,9 @@ func (s *ReturnStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *ReturnStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *ReturnStatement) String() string {
 	if len(s.Values) == 0 {
-		return "$return"
+		return "return"
 	}
-	return "$return[" + joinNodes(s.Values, ";") + "]"
+	return "return(" + joinNodes(s.Values, "; ") + ")"
 }
 
 // Conditions
@@ -321,40 +307,40 @@ func (s *IfStatement) statementNode()       {}
 func (s *IfStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *IfStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *IfStatement) String() string {
-	out := "$if[" + str(s.Condition) + "]\n" + indentBlock(s.IfBlock)
+	out := "if(" + str(s.Condition) + ")\n" + indentBlock(s.IfBlock)
 	for _, e := range s.ElseifBlocks {
 		out += str(e)
 	}
 	if s.ElseBlock != nil {
-		out += "$else\n" + indentBlock(s.ElseBlock)
+		out += "else\n" + indentBlock(s.ElseBlock)
 	}
-	return out + "$end"
+	return out + "end"
 }
 
 func (e *ElseifBlock) TokenLiteral() string { return e.Token.Literal }
 func (e *ElseifBlock) Pos() (int, int)      { return tokenPos(e.Token) }
 func (e *ElseifBlock) String() string {
-	return "$elseif[" + str(e.Condition) + "]\n" + indentBlock(e.Block)
+	return "elseif(" + str(e.Condition) + ")\n" + indentBlock(e.Block)
 }
 
 func (s *SwitchStatement) statementNode()       {}
 func (s *SwitchStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *SwitchStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *SwitchStatement) String() string {
-	out := "$switch[" + str(s.Value) + "]\n"
+	out := "switch(" + str(s.Value) + ")\n"
 	for _, c := range s.Cases {
 		out += str(c)
 	}
 	if s.Default != nil {
-		out += "$default\n" + indentBlock(s.Default)
+		out += "default\n" + indentBlock(s.Default)
 	}
-	return out + "$end"
+	return out + "end"
 }
 
 func (c *CaseBlock) TokenLiteral() string { return c.Token.Literal }
 func (c *CaseBlock) Pos() (int, int)      { return tokenPos(c.Token) }
 func (c *CaseBlock) String() string {
-	return "$case[" + joinNodes(c.Values, ";") + "]\n" + indentBlock(c.Body)
+	return "case(" + joinNodes(c.Values, "; ") + ")\n" + indentBlock(c.Body)
 }
 
 // Exceptions
@@ -363,24 +349,24 @@ func (s *TryStatement) statementNode()       {}
 func (s *TryStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *TryStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *TryStatement) String() string {
-	out := "$try\n" + indentBlock(s.TryBlock)
+	out := "try\n" + indentBlock(s.TryBlock)
 	if s.CatchBlock != nil || s.CatchVar != nil {
-		out += "$catch"
+		out += "catch"
 		if s.CatchVar != nil {
-			out += "[" + str(s.CatchVar) + "]"
+			out += "(" + str(s.CatchVar) + ")"
 		}
 		out += "\n" + indentBlock(s.CatchBlock)
 	}
 	if s.FinallyBlock != nil {
-		out += "$finally\n" + indentBlock(s.FinallyBlock)
+		out += "finally\n" + indentBlock(s.FinallyBlock)
 	}
-	return out + "$end"
+	return out + "end"
 }
 
 func (s *ThrowStatement) statementNode()       {}
 func (s *ThrowStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *ThrowStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *ThrowStatement) String() string       { return "$throw[" + str(s.Error) + "]" }
+func (s *ThrowStatement) String() string       { return "throw(" + str(s.Error) + ")" }
 
 // Loops
 
@@ -398,42 +384,32 @@ func (s *ForStatement) String() string {
 		}
 		head += str(s.Condition)
 	}
-	return "$for[" + head + "]\n" + indentBlock(s.Body) + "$end"
+	return "for(" + head + ")\n" + indentBlock(s.Body) + "end"
 }
 
 func (s *WhileStatement) statementNode()       {}
 func (s *WhileStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *WhileStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *WhileStatement) String() string {
-	return "$while[" + str(s.Condition) + "]\n" + indentBlock(s.Block) + "$end"
+	return "while(" + str(s.Condition) + ")\n" + indentBlock(s.Block) + "end"
 }
 
 func (s *ContinueStatement) statementNode()       {}
 func (s *ContinueStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *ContinueStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *ContinueStatement) String() string       { return "$continue" }
+func (s *ContinueStatement) String() string       { return "continue" }
 
 func (s *BreakStatement) statementNode()       {}
 func (s *BreakStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *BreakStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *BreakStatement) String() string       { return "$break" }
+func (s *BreakStatement) String() string       { return "break" }
 
 func (s *StopStatement) statementNode()       {}
 func (s *StopStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *StopStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *StopStatement) String() string       { return "$stop" }
+func (s *StopStatement) String() string       { return "stop" }
 
 // Structures, import, export, asynchronisation
-
-func (s *StructStatement) statementNode()       {}
-func (s *StructStatement) TokenLiteral() string { return s.Token.Literal }
-func (s *StructStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *StructStatement) String() string {
-	if len(s.Fields) == 0 {
-		return "$struct[" + str(s.Name) + "]"
-	}
-	return "$struct[" + str(s.Name) + ";" + joinNodes(s.Fields, ";") + "]"
-}
 
 func (f *StructField) TokenLiteral() string { return f.Name.TokenLiteral() }
 func (f *StructField) Pos() (int, int)      { return f.Name.Pos() }
@@ -449,23 +425,23 @@ func (s *ImportStatement) statementNode()       {}
 func (s *ImportStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *ImportStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *ImportStatement) String() string {
-	out := "$import[" + strconv.Quote(s.Path)
+	out := "import(" + strconv.Quote(s.Path)
 	if s.Alias != nil {
-		out += ";" + str(s.Alias)
+		out += "; " + str(s.Alias)
 	}
-	return out + "]"
+	return out + ")"
 }
 
 func (s *ExportStatement) statementNode()       {}
 func (s *ExportStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *ExportStatement) Pos() (int, int)      { return tokenPos(s.Token) }
-func (s *ExportStatement) String() string       { return "$export " + str(s.Statement) }
+func (s *ExportStatement) String() string       { return "export " + str(s.Statement) }
 
 func (s *AsyncStatement) statementNode()       {}
 func (s *AsyncStatement) TokenLiteral() string { return s.Token.Literal }
 func (s *AsyncStatement) Pos() (int, int)      { return tokenPos(s.Token) }
 func (s *AsyncStatement) String() string {
-	return "$async[" + str(s.Name) + "]\n" + indentBlock(s.Body) + "$end"
+	return "async(" + str(s.Name) + ")\n" + indentBlock(s.Body) + "end"
 }
 
 func (s *ExpressionStatement) statementNode()       {}

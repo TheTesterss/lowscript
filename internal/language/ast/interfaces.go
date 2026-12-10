@@ -3,8 +3,8 @@ package ast
 // INTERFACES
 type Node interface {
 	TokenLiteral() string // literal of the token that starts the node
-	String() string       // canonical source form (debug / tests)
-	Pos() (line, col int) // position of the node in the source (for error messages)
+	String() string
+	Pos() (line, col int) // position of the node in the source for error messages
 }
 
 type Statement interface {
@@ -15,4 +15,9 @@ type Statement interface {
 type Expression interface {
 	Node
 	expressionNode()
+}
+
+type TypeDefinition interface {
+	Node
+	typeDefinitionNode()
 }

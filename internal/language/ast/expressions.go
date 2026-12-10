@@ -18,54 +18,42 @@ type InfixExpression struct { // Like 1 + 1
 	Right    Expression  // 1
 }
 
-type AssignExpression struct { // Like $a += 1
+type AssignExpression struct { // Like a += 1, l[0] = 5, p.x = 1 (a = 1 / a int = 1 is an AssignStatement)
 	Token    token.Token // +=
-	Target   Expression  // $a
+	Target   Expression  // a, l[0], p.x
 	Operator string      // +=
 	Value    Expression  // 1
 }
 
-// CallExpression: $name[...], the FIRST brackets glued to a $name.
-//
-// $print[1] (call) and $list[0] (index of a variable) have the same syntax, so the parser
-// always builds a CallExpression and the resolver, which knows if $name is a variable or a
-// function, turns it into an IndexExpression with AsIndex(). Every following [...] is an
-// IndexExpression: $generateList[10][0] => Index(Call($generateList, 10), 0).
+// CallExpression: anything followed by (...): print(1; x), generateList(10)(0)...
+// A struct initialisation has the same syntax: Point(1; 2) or Point(x = 1; y = 2) (NamedArgument).
+// The resolver, which knows if the name is a function or a type, tells them apart.
 type CallExpression struct {
-	Token     token.Token  // TOKEN_IDENT_DOLLAR
-	Function  Expression   // $print
-	Arguments []Expression // 1 (arguments are separated by ; in the source)
+	Token     token.Token  // token of the called name
+	Function  Expression   // print
+	Arguments []Expression // 1; x (arguments are separated by ; in the source)
 }
 
-type IndexExpression struct { // Like $myList[0] once resolved, or $f[10][0]
+type IndexExpression struct { // Like l[0], m["key"] (map lookup), f(10)[0]
 	Token token.Token // [
-	Left  Expression  // $myList
+	Left  Expression  // l
 	Index Expression  // 0
 }
 
-type DotExpression struct { // Like $myList.length
+type DotExpression struct { // Like myList.length
 	Token    token.Token // .
-	Left     Expression  // $myList
+	Left     Expression  // myList
 	Property *Identifier // length
 }
 
-type SpreadExpression struct { // Like $args... (unpacks a list in a call)
+type SpreadExpression struct { // Like args... (unpacks a list in a call)
 	Token token.Token // ...
-	Value Expression  // $args
+	Value Expression  // args
 }
 
-type AwaitExpression struct { // Like $await[b]: waits until the $async[b] block is finished
-	Token token.Token // $await
-	Value Expression  // b (Identifier naming an $async block)
-}
-
-// AsIndex reinterprets $name[x] as an index access, when the resolver finds that $name is a
-// variable and not a function. Only possible with exactly one argument.
-func (c *CallExpression) AsIndex() (*IndexExpression, bool) {
-	if len(c.Arguments) != 1 {
-		return nil, false
-	}
-	return &IndexExpression{Token: c.Token, Left: c.Function, Index: c.Arguments[0]}, true
+type AwaitExpression struct { // Like await(b): waits until the async(b) block is finished
+	Token token.Token // await
+	Value Expression  // b (Identifier naming an async block)
 }
 
 func (e *PrefixExpression) expressionNode()      {}
@@ -96,7 +84,7 @@ func (e *CallExpression) expressionNode()      {}
 func (e *CallExpression) TokenLiteral() string { return e.Token.Literal }
 func (e *CallExpression) Pos() (int, int)      { return tokenPos(e.Token) }
 func (e *CallExpression) String() string {
-	return str(e.Function) + "[" + joinNodes(e.Arguments, ";") + "]"
+	return str(e.Function) + "(" + joinNodes(e.Arguments, "; ") + ")"
 }
 
 func (e *IndexExpression) expressionNode()      {}
@@ -117,4 +105,29 @@ func (e *SpreadExpression) String() string       { return str(e.Value) + "..." }
 func (e *AwaitExpression) expressionNode()      {}
 func (e *AwaitExpression) TokenLiteral() string { return e.Token.Literal }
 func (e *AwaitExpression) Pos() (int, int)      { return tokenPos(e.Token) }
-func (e *AwaitExpression) String() string       { return "$await[" + str(e.Value) + "]" }
+func (e *AwaitExpression) String() string       { return "await(" + str(e.Value) + ")" }
+
+type SliceExpression struct { // l[1:3], l[:2], l[1:], l[:]
+	Token token.Token // [
+	Left  Expression  // l
+	Start Expression  // nil = from the beginning
+	End   Expression  // nil = up to the end
+}
+
+type NamedArgument struct { // x = 1 inside Point(x = 1)
+	Token token.Token // x
+	Name  *Identifier
+	Value Expression
+}
+
+func (e *SliceExpression) expressionNode()      {}
+func (e *SliceExpression) TokenLiteral() string { return e.Token.Literal }
+func (e *SliceExpression) Pos() (int, int)      { return tokenPos(e.Token) }
+func (e *SliceExpression) String() string {
+	return str(e.Left) + "[" + str(e.Start) + ":" + str(e.End) + "]"
+}
+
+func (e *NamedArgument) expressionNode()      {}
+func (e *NamedArgument) TokenLiteral() string { return e.Token.Literal }
+func (e *NamedArgument) Pos() (int, int)      { return tokenPos(e.Token) }
+func (e *NamedArgument) String() string       { return str(e.Name) + " = " + str(e.Value) }

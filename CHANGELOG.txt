@@ -14,3 +14,9 @@ Added TOKEN_NEWLINE
 Added TOKEN_ENUM
 Updated how typo is write; no more ":" to add typo.
 Added and, or, is, is not and not to token.go to represent &&, ||, ==, != and !. is does not compare memory adresses
+V0.3.0
+Changed language syntax:
+  no more $ before calling variables, keywords and functions
+  type to specify types like go does
+  () replace []
+  no more var, declaration and assignation are both : name = value or name type = value
