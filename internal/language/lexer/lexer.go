@@ -11,12 +11,11 @@ skipWhiteSpace() => consumes all the spaces and tabulations before next real cha
 skipNewline() => consumes one line break (\n, \r or \r\n) and updates line/column
 matchWord(word string) => consumes the next word if it equals word (after spaces), otherwise restores the lexer
 skipComment() => consumes a whole comment c(...) (depth counter, \( and \) are not counted), returns false if never closed
-readString(quote byte) => consumes an entire string (opener is " or '), decodes escapes, returns the content and if the string is closed
+readString(quote byte) => consumes an entire string (opener is " or '), decodes escapes, returns the content and if the string is closed also interpolate values and expressions in
 readNumber() => consumes a whole number (int/float/hex/octal/binary), returns the literal and TOKEN_INT_VAL, TOKEN_FLOAT_VAL or TOKEN_ILLEGAL
 readIdentifier() => consumes a letters/digits/_ sequence and returns it
 isLetter/isDigit/isBinaryDigit/isOctalDigit/isHexDigit(ch byte) => character base
 */
-
 package lexer
 
 import (

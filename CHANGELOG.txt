@@ -20,3 +20,9 @@ Changed language syntax:
   type to specify types like go does
   () replace []
   no more var, declaration and assignation are both : name = value or name type = value
+V0.3.5
+Added a bit of the parser
+  some errors handling
+  precedences
+  few helpers
+  parser structure and base function
